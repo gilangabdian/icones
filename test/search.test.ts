@@ -126,3 +126,120 @@ it('searches predictions outside the previous literal matches', async () => {
   await nextTick()
   expect(icons.value).toEqual(['mdi:home'])
 })
+
+it('finds predictions for multi-word queries among the icons that contain the predicted word', async () => {
+  const { icons, collection } = setup()
+  collection.value = {
+    ...collection.value!,
+    icons: [
+      ...Array.from<string>({ length: 32768 }).fill('mdi:other'),
+      'mdi:home-star',
+      'mdi:star-house',
+      'mdi:house',
+      'mdi:star',
+    ],
+  }
+  vi.mocked(predictWords).mockResolvedValueOnce([
+    {
+      from: 'home',
+      word: 'house',
+      kind: 'related',
+      score: 1,
+    },
+  ])
+  route.query = { s: 'home star' }
+  await nextTick()
+  await vi.runAllTimersAsync()
+  expect(icons.value).toEqual(['mdi:home-star', 'mdi:star-house'])
+})
+
+it('preserves fuzzy match order across large scopes and leaves operators to fzf', async () => {
+  const { collection, sketchFilterIds } = setup()
+  const sample = [
+    'mdi:arrow-left',
+    'mdi:left-arrow',
+    'mdi:arw-lft',
+    'mdi:Arrow-Left',
+    'mdi:arrow',
+  ]
+  const large = [
+    ...Array.from<string>({ length: 65536 }).fill('mdi:star'),
+    ...sample,
+  ]
+
+  async function matches(icons: string[], s: string) {
+    collection.value = { id: 'all', name: 'All', icons }
+    route.query = { s }
+    await nextTick()
+    await vi.runAllTimersAsync()
+    return [...sketchFilterIds.value!]
+  }
+
+  const expected = await matches(sample, 'arw lft')
+  expect(expected).toHaveLength(4)
+  expect(await matches(large, 'arw lft')).toEqual(expected)
+  expect(await matches(large, 'arrow !left')).toEqual(['mdi:arrow'])
+})
+
+it('cancels a large fuzzy scan between batches when the query changes', async () => {
+  const { collection, icons } = setup()
+  collection.value = {
+    id: 'all',
+    name: 'All',
+    icons: [
+      ...Array.from<string>({ length: 65536 }).fill('mdi:star'),
+      'mdi:arrow-left',
+      'mdi:home',
+    ],
+  }
+  route.query = { s: 'arrow left' }
+  await nextTick()
+  route.query = { s: 'home' }
+  await nextTick()
+  await vi.runAllTimersAsync()
+  expect(icons.value).toEqual(['mdi:home'])
+  expect(predictWords).toHaveBeenCalledExactlyOnceWith('home', expect.any(AbortSignal))
+})
+
+it('stops scheduling fzf batches when a prefiltered search is cleared', async () => {
+  const { collection } = setup()
+  // Finish prefiltering synchronously, but leave multiple fzf batches pending.
+  collection.value = {
+    id: 'all',
+    name: 'All',
+    icons: Array.from<string>({ length: 32768 }).fill('mdi:arrow-left'),
+  }
+  route.query = { s: 'arrow left' }
+  await nextTick()
+  expect(vi.getTimerCount()).toBe(1)
+
+  route.query = {}
+  await nextTick()
+  await vi.advanceTimersToNextTimerAsync()
+  expect(vi.getTimerCount()).toBe(0)
+  expect(predictWords).not.toHaveBeenCalled()
+})
+
+it('cancels shared fzf batches when switching from operators to prefiltering', async () => {
+  const { collection, icons } = setup()
+  collection.value = {
+    id: 'all',
+    name: 'All',
+    icons: [
+      ...Array.from<string>({ length: 32768 }).fill('mdi:arrow-up'),
+      'mdi:arrow-right',
+    ],
+  }
+  route.query = { s: 'arrow !left' }
+  await nextTick()
+  expect(vi.getTimerCount()).toBe(1)
+
+  route.query = { s: 'arrow right' }
+  await nextTick()
+  await vi.advanceTimersToNextTimerAsync()
+  // Only the replacement query's debounce should remain.
+  expect(vi.getTimerCount()).toBe(1)
+  await vi.runAllTimersAsync()
+  expect(icons.value).toEqual(['mdi:arrow-right'])
+  expect(predictWords).toHaveBeenCalledExactlyOnceWith('arrow right', expect.any(AbortSignal))
+})
