@@ -2,8 +2,9 @@ import type { SketchAlgorithm, Stroke } from 'sketch-svg-match'
 import type { Router } from 'vue-router'
 import type { CollectionInfo, CollectionMeta } from '../data'
 import type { SimilarScope } from './sketch-search'
+import { loadIcon } from 'iconify-icon'
 import { match } from 'sketch-svg-match'
-import { collections, getCollectionMeta, getFullMeta, getIconCategories } from '../data'
+import { collections, getCollectionMeta, getFullMeta, tryInstallFromLocal } from '../data'
 import { ALL_VARIANT_ORDER, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { themeOrder } from '../sekiso/app'
 import { addToBag, bags, favoritedCollectionIds, isDeprecatedCollection, removeFromBag } from '../store/localstorage'
@@ -45,6 +46,16 @@ export const ICON_FORMATS = Array.from(new Set([
   'css',
   ...Object.values(SnippetMap).flatMap(group => Object.keys(group)),
 ]))
+
+const NON_SVG_FORMATS = new Set([
+  'id',
+  'url',
+  'html',
+  'css',
+  'unplugin',
+  'unocss',
+  'unocss-attributify',
+])
 
 const MAX_LIMIT = 500
 
@@ -97,7 +108,7 @@ export function listCollections({
   limit?: number
   includeDeprecated?: boolean
 } = {}) {
-  const words = String(query).toLowerCase().split(/\s+/).filter(Boolean)
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
   const licenses = parseQueryList(license)
   const source = includeDeprecated
     ? collections
@@ -107,7 +118,7 @@ export function listCollections({
       return false
     if (licenses.length && !licenses.includes(getCollectionLicenseId(c.license)))
       return false
-    const text = `${c.id} ${c.name} ${c.category} ${c.author?.name}`.toLowerCase()
+    const text = `${c.id} ${c.name} ${c.category ?? ''} ${c.author?.name ?? ''}`.toLowerCase()
     return words.every(w => text.includes(w))
   })
   return {
@@ -238,13 +249,22 @@ async function getIconIds({
   }
 
   if (includeDeprecated) {
-    allIconIdsWithDeprecated ??= getFullMeta().then(meta => meta
-      .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+    allIconIdsWithDeprecated ??= getFullMeta()
+      .then(meta => meta.flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+      .catch((error) => {
+        allIconIdsWithDeprecated = undefined
+        throw error
+      })
     return allIconIdsWithDeprecated
   }
-  allIconIds ??= getFullMeta().then(meta => meta
-    .filter(c => !isDeprecatedCollection(c))
-    .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+  allIconIds ??= getFullMeta()
+    .then(meta => meta
+      .filter(c => !isDeprecatedCollection(c))
+      .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+    .catch((error) => {
+      allIconIds = undefined
+      throw error
+    })
   return allIconIds
 }
 
@@ -311,12 +331,12 @@ export async function searchIcons({
   try {
     const predictions = await predictWords(words.join(' '), new AbortController().signal)
     for (const p of predictions) {
-      const replaced = words.map(w => w === p.from
-        ? p.word
-        : w)
-      for (const id of rank(matchWords(ids, words.includes(p.from)
-        ? replaced
-        : [p.word]), replaced)) {
+      const queryWords = words.includes(p.from)
+        ? words.map(w => w === p.from
+            ? p.word
+            : w)
+        : [p.word]
+      for (const id of rank(matchWords(ids, queryWords), queryWords)) {
         if (!seen.has(id)) {
           seen.add(id)
           related.push(id)
@@ -343,13 +363,27 @@ export async function getIcon({ id, format = 'svg', color }: { id: string, forma
   const icon = parseIconId(id)
   if (!ICON_FORMATS.includes(format))
     throw new Error(`Unknown format "${format}". Use one of: ${ICON_FORMATS.join(', ')}.`)
-  const collection = findCollection(icon.split(':')[0])
+  const [prefix, name] = icon.split(':')
+  const collection = findCollection(prefix)
+  let meta: CollectionMeta | null | undefined
+  if (NON_SVG_FORMATS.has(format)) {
+    meta = await getCollectionMeta(prefix).catch(() => null)
+    if (!meta?.icons.includes(name)) {
+      await tryInstallFromLocal(prefix).catch(() => false)
+      const loaded = await loadIcon(icon).catch(() => undefined)
+      if (!loaded)
+        throw new Error(`Can not load icon "${icon}". Check the name with search_icons.`)
+    }
+  }
   // `loadIcon()` of Iconify rejects with the icon name, when the icon does not exist or the network fails
   const code = await getIconSnippet(collections, icon, format, true, color || 'currentColor')
     .catch(() => undefined)
   if (code === undefined)
     throw new Error(`Can not load icon "${icon}". Check the name with search_icons.`)
-  const categories = await getIconCategories(icon)
+  meta ??= await getCollectionMeta(prefix).catch(() => null)
+  const categories = Object.entries(meta?.categories || {})
+    .filter(([, icons]) => icons.includes(name))
+    .map(([category]) => category)
   return {
     id: icon,
     format,
@@ -360,6 +394,22 @@ export async function getIcon({ id, format = 'svg', color }: { id: string, forma
     licenseUrl: resolveLicenseUrl(collection.license),
     author: collection.author?.name,
   }
+}
+
+function parseSketchStrokes(strokes: unknown): Stroke[] {
+  if (!Array.isArray(strokes))
+    return []
+  const valid: Stroke[] = []
+  for (const stroke of strokes) {
+    if (!stroke || typeof stroke !== 'object' || !Array.isArray((stroke as Stroke).points))
+      continue
+    const points = (stroke as Stroke).points.filter(
+      pt => pt && typeof pt === 'object' && Number.isFinite(pt.x) && Number.isFinite(pt.y),
+    )
+    if (points.length)
+      valid.push({ points })
+  }
+  return valid
 }
 
 function toIdList(ids: unknown) {
@@ -636,9 +686,7 @@ export function createAgentTools(router: Router): AgentTool[] {
         required: ['strokes'],
       },
       execute: async ({ strokes, collection = 'all', algorithm = 'hybrid', mirror = false, rotate = false, limit }) => {
-        const parsedStrokes = Array.isArray(strokes)
-          ? strokes as Stroke[]
-          : []
+        const parsedStrokes = parseSketchStrokes(strokes)
         if (!parsedStrokes.length)
           throw new Error('Provide at least one stroke with points.')
         const algo = ([
@@ -651,6 +699,8 @@ export function createAgentTools(router: Router): AgentTool[] {
           : 'hybrid') as SketchAlgorithm
         const maxResults = clampLimit(limit, 20)
         const target = String(collection || 'all')
+        if (target !== 'all' && target !== 'favorited')
+          findCollection(target)
         const encoded = encodeSketchStrokes(normalizeStrokesToUnit(parsedStrokes))
         const shareUrl = encoded
           ? `${location.origin}/collection/${target}?draw=${encoded}`
@@ -694,7 +744,6 @@ export function createAgentTools(router: Router): AgentTool[] {
           }
         }
 
-        findCollection(target)
         const index = await getCollectionSketchIndex(target, algo, false)
         const matches = match(index, parsedStrokes, {
           limit: maxResults,
