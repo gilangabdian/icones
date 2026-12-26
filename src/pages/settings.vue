@@ -337,10 +337,20 @@ const options = computed(() => ({
   toggleCollection: toggleExcludedCollection,
   resetAllSettings: handleResetAllSettings,
 }))
+const layout = ref<HTMLElement>()
+const controls = shallowRef<HTMLElement>()
+watchPostEffect(() => {
+  controls.value = activeTab.value === 'collections'
+    ? layout.value?.querySelector<HTMLElement>('[data-slot="settings-collection-controls"]') ?? undefined
+    : undefined
+})
+const { height: controlsHeight } = useElementSize(controls, undefined, { box: 'border-box' })
 </script>
 
 <template>
   <WithNavbar>
-    <View :of="settingsView" :options="options" />
+    <div ref="layout" class="contents" :style="{ '--settings-controls-height': `${controlsHeight}px` }">
+      <View :of="settingsView" :options="options" />
+    </div>
   </WithNavbar>
 </template>

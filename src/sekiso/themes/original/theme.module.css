@@ -602,11 +602,14 @@
   --settings-radius: calc(var(--k-radius) * 1.25);
   --settings-radius-sm: calc(var(--k-radius) * 0.75);
   --settings-inset: 16px;
+  --settings-top: var(--header-height, 0px);
 
   display: block;
-  padding: clamp(16px, 2.5vw, 32px) clamp(16px, 3vw, 40px) 64px;
+  padding-inline: clamp(16px, 3vw, 40px);
 
   @media (min-width: 768px) {
+    --settings-top: 0px;
+
     height: 100%;
     overflow-y: auto;
   }
@@ -615,6 +618,8 @@
 .settings-shell {
   max-inline-size: 960px;
   margin-inline: auto;
+  /* Keep the scrollport flush with the navbar when controls stick. */
+  padding-block: clamp(16px, 2.5vw, 32px) 64px;
 }
 
 .settings-header {
@@ -1364,6 +1369,17 @@
   gap: 8px;
 }
 
+.settings-collection-controls {
+  position: sticky;
+  top: var(--settings-top);
+  z-index: 2;
+  display: grid;
+  gap: 12px;
+  margin-block: -12px;
+  padding-block: 12px;
+  background: var(--k-surface);
+}
+
 .settings-toolbar {
   display: grid;
   gap: 10px;
@@ -1618,23 +1634,32 @@
 }
 
 .settings-category {
-  border: 1px solid var(--k-line);
-  border-radius: var(--settings-radius);
-  background: var(--k-raised);
-  overflow: hidden;
-
   &[data-hidden] {
     opacity: 0.72;
   }
 }
 
 .settings-category-header {
+  position: sticky;
+  top: calc(var(--settings-top) + var(--settings-controls-height, 0px));
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px var(--settings-inset);
-  border-block-end: 1px solid var(--k-line);
-  background: color-mix(in srgb, var(--k-fg) 2.5%, transparent);
+  padding: 11px calc(var(--settings-inset) + 1px);
+  background: var(--k-surface);
+  box-shadow: 0 3px 6px -4px color-mix(in srgb, var(--k-fg) 20%, transparent);
+
+  /* Mask the scrolling list behind the rounded corners. */
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--k-line);
+    border-radius: var(--settings-radius) var(--settings-radius) 0 0;
+    background: color-mix(in srgb, var(--k-fg) 2.5%, var(--k-raised));
+    content: '';
+  }
 }
 
 .settings-category-name {
@@ -1650,6 +1675,11 @@
   grid-template-columns: repeat(1, minmax(0, 1fr));
   margin: 0;
   padding: 0;
+  border: 1px solid var(--k-line);
+  border-block-start: 0;
+  border-radius: 0 0 var(--settings-radius) var(--settings-radius);
+  background: var(--k-raised);
+  overflow: clip;
   list-style: none;
 
   @supports (rule: 1px solid) {

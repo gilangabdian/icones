@@ -104,6 +104,7 @@ export const settingsView = defineView(settings, {
     'reset': 'button.button',
     'reset-cancel': 'button.button',
     'reset-confirm': 'button.button',
+    'collection-controls': 'div',
     'toolbar': 'div',
     'search': 'form.search',
     'search-input': 'input.field',
@@ -540,29 +541,31 @@ export const settingsView = defineView(settings, {
 
             {state.tab === 'collections' && (
               <s.Panel data={{ tab: 'collections' }}>
-                <s.SectionHead>
-                  <s.Title>{t('settings.collections.title')}</s.Title>
-                  <s.Hint>{t('settings.collections.hint')}</s.Hint>
-                </s.SectionHead>
+                <s.CollectionControls>
+                  <s.SectionHead>
+                    <s.Title>{t('settings.collections.title')}</s.Title>
+                    <s.Hint>{t('settings.collections.hint')}</s.Hint>
+                  </s.SectionHead>
 
-                <s.Toolbar>
-                  <s.Search>
-                    <Icon name="search" />
-                    <s.SearchInput label={t('settings.collections.search')} />
-                    <s.SearchClear label={t('search.clear')}>
-                      <Icon name="clear" />
-                    </s.SearchClear>
-                  </s.Search>
+                  <s.Toolbar>
+                    <s.Search>
+                      <Icon name="search" />
+                      <s.SearchInput label={t('settings.collections.search')} />
+                      <s.SearchClear label={t('search.clear')}>
+                        <Icon name="clear" />
+                      </s.SearchClear>
+                    </s.Search>
 
-                  <s.Filters>
-                    {COLLECTION_FILTERS.map(filter => (
-                      <s.Filter key={filter} value={filter}>
-                        {t(`settings.filter.${filter}`)}
-                        <s.FilterCount>{String(state.collectionCounts[filter])}</s.FilterCount>
-                      </s.Filter>
-                    ))}
-                  </s.Filters>
-                </s.Toolbar>
+                    <s.Filters>
+                      {COLLECTION_FILTERS.map(filter => (
+                        <s.Filter key={filter} value={filter}>
+                          {t(`settings.filter.${filter}`)}
+                          <s.FilterCount>{String(state.collectionCounts[filter])}</s.FilterCount>
+                        </s.Filter>
+                      ))}
+                    </s.Filters>
+                  </s.Toolbar>
+                </s.CollectionControls>
 
                 {!state.categories.length && (
                   <s.EmptyCollections>
