@@ -1649,9 +1649,13 @@
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
   margin: 0;
-  margin-block-end: -1px;
   padding: 0;
   list-style: none;
+
+  @supports (rule: 1px solid) {
+    gap: 1px;
+    rule: 1px solid var(--k-line);
+  }
 
   @media (min-width: 600px) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1663,17 +1667,28 @@
   align-items: center;
   gap: 10px;
   min-block-size: 54px;
+  margin-top: 0;
   padding: 10px var(--settings-inset);
-  border-block-end: 1px solid var(--k-line);
+  border: 0;
   transition: background-color 0.12s;
 
   &:hover {
     background: color-mix(in srgb, var(--k-fg) 2.5%, transparent);
   }
 
-  @media (min-width: 600px) {
-    &:nth-child(odd) {
-      border-inline-end: 1px solid var(--k-line);
+  @supports not (rule: 1px solid) {
+    &:nth-child(n + 2) {
+      border-block-start: 1px solid var(--k-line);
+    }
+
+    @media (min-width: 600px) {
+      &:nth-child(2) {
+        border-block-start: 0;
+      }
+
+      &:nth-child(odd) {
+        border-inline-end: 1px solid var(--k-line);
+      }
     }
   }
 }
