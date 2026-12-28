@@ -10,7 +10,12 @@ const { build } = vi.hoisted(() => ({
 vi.mock('sketch-svg-match/worker', () => ({
   createWorkerIndexer: () => ({ build }),
 }))
-vi.mock('../src/data', () => ({ collections: [] }))
+vi.mock('../src/data', () => ({
+  collections: [
+    { id: 'demo' },
+    { id: 'old' },
+  ],
+}))
 vi.mock('../src/env', () => ({ staticPath: '' }))
 vi.mock('../src/store/localstorage', () => ({}))
 vi.mock('../src/utils/icon-render', () => ({

@@ -9,7 +9,7 @@ import { formatIconName } from '../utils/case'
 import { resolveLicenseUrl } from '../utils/collection-license'
 import { isLowContrast } from '../utils/color'
 import { dataUrlToBlob } from '../utils/dataUrlToBlob'
-import { Download, getIconSnippet, SnippetMap, toComponentName } from '../utils/icons'
+import { Download, getIconSnippet, requiresCollectionLoader, SnippetMap, toComponentName } from '../utils/icons'
 import { cleanupQuery, firstQueryValue } from '../utils/query'
 
 const props = defineProps<{
@@ -155,6 +155,11 @@ const groups: DetailGroup[] = Object.entries(SnippetMap).map(([name, group]) => 
   formats: Object.entries(group).map(([type, snippet]) => ({ type, name: snippet.name, tag: snippet.tag })),
 }))
 
+const customGroups = groups.map(group => ({
+  ...group,
+  formats: group.formats.filter(format => !requiresCollectionLoader(format.type)),
+})).filter(group => group.formats.length)
+
 const downloads = [
   { type: 'svg', name: 'SVG' },
   { type: 'png', name: 'PNG' },
@@ -201,9 +206,9 @@ const options = computed(() => {
     copyColor: copyPreviewColor.value,
     color: previewColor.value,
     lowContrast: isLowContrast(previewColor.value, isDark.value),
-    groups,
+    groups: set?.custom ? customGroups : groups,
     downloads,
-    links: set && icon
+    links: set && !set.custom && icon
       ? [
           { name: 'Iconify', href: `https://icon-sets.iconify.design/${set.id}/?icon-filter=${icon.split(':')[1]}` },
           { name: 'UnoCSS', href: `https://unocss.dev/interactive/?s=i-${icon.replace(':', '-')}` },
@@ -211,7 +216,7 @@ const options = computed(() => {
       : [],
     managers: ['pnpm', 'npm', 'yarn', 'bun'],
     manager: selectedPackageManager.value,
-    packageName: set
+    packageName: set && !set.custom
       ? `@iconify-json/${set.id}`
       : '',
     copied: installCopied.value,

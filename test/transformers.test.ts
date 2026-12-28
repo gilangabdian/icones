@@ -21,6 +21,8 @@ const fixtures = {
 
 describe('utils', () => {
   it('toComponentName', () => {
+    expect(toComponentName('24demo:sample')).toBe('Icon24demoSample')
+    expect(toComponentName('24demo-sample')).toBe('Icon24demoSample')
     expect(toComponentName('mdi:account-box_outline')).toMatchInlineSnapshot(`"MdiAccountBoxOutline"`)
   })
   it('normalizeZipFleName', () => {

@@ -17,6 +17,7 @@ import {
 } from 'sketch-svg-match'
 import { createWorkerIndexer } from 'sketch-svg-match/worker'
 import { collections } from '../data'
+import { customSketchSet } from '../data/custom'
 import { staticPath } from '../env'
 import { loadCollection, loadSketchIndex, saveSketchIndex } from '../store/indexedDB'
 import { favoritedCollectionIds, isExcludedByLicense, isExcludedCollection } from '../store/localstorage'
@@ -69,7 +70,23 @@ export type SketchIndexSource = SketchIndex | readonly SketchIndex[]
 
 const memoryCache = new Map<string, SketchIndex>()
 const jsonCache = new Map<string, IconifyJSONLike>()
+const jsonInFlight = new Map<string, Promise<IconifyJSONLike>>()
 const inFlight = new Map<string, Promise<SketchIndex>>()
+// A replacement can keep the prefix and icon names while changing every shape.
+watch(() => collections.filter(c => c.custom), (current, previous) => {
+  for (const set of previous) {
+    if (current.includes(set))
+      continue
+    jsonCache.delete(set.id)
+    for (const cache of [memoryCache, inFlight]) {
+      for (const key of cache.keys()) {
+        if (key.startsWith(`${CACHE_VERSION}:${set.id}:`))
+          cache.delete(key)
+      }
+    }
+  }
+}, { flush: 'sync' })
+
 let prebuiltChecked = false
 let prebuiltIndex: SketchIndex | null = null
 
@@ -79,24 +96,46 @@ async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> 
   const mem = jsonCache.get(id)
   if (mem)
     return mem
-
-  const cached = await loadCollection(id).catch(() => null)
-  if (cached?.data?.icons) {
-    addCollection(cached.data)
-    flushLoadedSubscribers()
-    const data = cached.data as IconifyJSONLike
-    jsonCache.set(id, data)
-    return data
+  const collection = collections.find(c => c.id === id)
+  if (!collection)
+    throw new Error('Unknown collection')
+  if (collection.custom && collection.prepacked) {
+    const normalized = customSketchSet(collection.prepacked)
+    jsonCache.set(id, normalized)
+    return normalized
   }
 
-  const res = await fetch(`${staticPath}/collections/${id}.json`)
-  if (!res.ok)
-    throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
-  const data = await res.json() as IconifyJSONLike
-  addCollection(data as any)
-  flushLoadedSubscribers()
-  jsonCache.set(id, data)
-  return data
+  const existing = jsonInFlight.get(id)
+  if (existing)
+    return existing
+
+  const task = (async () => {
+    const cached = await loadCollection(id).catch(() => null)
+    if (cached?.data?.icons) {
+      addCollection(cached.data)
+      flushLoadedSubscribers()
+      const data = cached.data as IconifyJSONLike
+      jsonCache.set(id, data)
+      return data
+    }
+
+    const res = await fetch(`${staticPath}/collections/${id}.json`)
+    if (!res.ok)
+      throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
+    const data = await res.json() as IconifyJSONLike
+    addCollection(data as any)
+    flushLoadedSubscribers()
+    jsonCache.set(id, data)
+    return data
+  })()
+
+  jsonInFlight.set(id, task)
+  try {
+    return await task
+  }
+  finally {
+    jsonInFlight.delete(id)
+  }
 }
 
 function cacheKey(id: string, algorithm: SketchAlgorithm, includePrefix: boolean): string {
@@ -111,6 +150,9 @@ export async function getCollectionSketchIndex(
   algorithm: SketchAlgorithm = 'hybrid',
   includePrefix = false,
 ): Promise<SketchIndex> {
+  const collection = collections.find(c => c.id === id)
+  if (!collection)
+    throw new Error('Unknown collection')
   const key = cacheKey(id, algorithm, includePrefix)
   const mem = memoryCache.get(key)
   if (mem)
@@ -127,7 +169,8 @@ export async function getCollectionSketchIndex(
       ...bare,
       ids: bare.ids.map(name => `${id}:${name}`),
     }
-    memoryCache.set(key, prefixed)
+    if (!collection.custom || collections.includes(collection))
+      memoryCache.set(key, prefixed)
     return prefixed
   }
 
@@ -136,7 +179,10 @@ export async function getCollectionSketchIndex(
     return existing
 
   const task = (async () => {
-    const stored = await loadSketchIndex(key)
+    const custom = collection.custom
+    const stored = custom
+      ? undefined
+      : await loadSketchIndex(key)
     if (stored) {
       try {
         const index = deserializeIndex(stored)
@@ -151,8 +197,10 @@ export async function getCollectionSketchIndex(
     const json = await fetchCollectionIconifyJSON(id)
     const buffer = await workerIndexer.build(json, { algorithm, includePrefix })
     const index = deserializeIndex(buffer)
-    memoryCache.set(key, index)
-    void saveSketchIndex(key, buffer)
+    if (!custom || collections.includes(collection))
+      memoryCache.set(key, index)
+    if (!custom)
+      void saveSketchIndex(key, buffer)
     return index
   })()
 
@@ -161,7 +209,8 @@ export async function getCollectionSketchIndex(
     return await task
   }
   finally {
-    inFlight.delete(key)
+    if (inFlight.get(key) === task)
+      inFlight.delete(key)
   }
 }
 
@@ -343,6 +392,24 @@ async function resolveIconForSimilarity(iconId: string): Promise<ResolvedIconify
 export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | null> {
   const resolved = await resolveIconForSimilarity(iconId)
   return resolved?.icon ?? null
+}
+
+/**
+ * Resolve an Iconify `prefix:name` (including alias chains) to its canonical `prefix:canonicalName` ID.
+ */
+export async function resolveCanonicalIconId(iconId: string): Promise<string | null> {
+  const sep = iconId.indexOf(':')
+  if (sep <= 0)
+    return null
+  const prefix = iconId.slice(0, sep)
+  const name = iconId.slice(sep + 1)
+  if (!prefix || !name)
+    return null
+
+  const resolved = await resolveIconForSimilarity(iconId).catch(() => null)
+  if (!resolved)
+    return null
+  return `${prefix}:${resolved.canonicalName}`
 }
 
 /**

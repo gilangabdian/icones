@@ -1,9 +1,11 @@
 import type { IconifyJSON } from 'iconify-icon'
 import type { CollectionLicense } from '../utils/collection-license'
+import type { CustomSet } from './custom'
 import { notNullish } from '@antfu/utils'
 import { AsyncFzf } from 'fzf'
 import { addCollection } from 'iconify-icon'
 import { isLocalMode, staticPath } from '../env'
+import { localSets, restoreCustomSets } from '../store/custom'
 import { clearCollections, deleteCollection, listCachedCollectionIds, loadCollection, saveCollection } from '../store/indexedDB'
 import {
   autoCacheFavorites,
@@ -12,8 +14,10 @@ import {
   recentCollectionIds,
 } from '../store/localstorage'
 import { inProgress, progressMessage } from '../store/progress'
-import { flushLoadedSubscribers, setPrepackedResolver } from '../utils/icon-render'
+import { humanFileSize } from '../utils/file-size'
+import { clearIconCache, flushLoadedSubscribers, setPrepackedResolver } from '../utils/icon-render'
 import infoJSON from './collections-info.json'
+import { customIcons, customIconSet, hasBoundedAliases } from './custom'
 import { getVariantCategories } from './variant-category'
 
 export const specialTabs = ['all', 'favorited', 'recent']
@@ -33,6 +37,7 @@ export interface CollectionInfo {
   palette?: boolean | string
   total?: number
   size?: string
+  custom?: boolean
   prepacked?: IconifyJSON
   /**
    * The icon set was deprecated and is no longer available
@@ -48,7 +53,7 @@ export interface CollectionMeta extends CollectionInfo {
   variants?: Record<string, string[]>
 }
 
-const loadedMeta = shallowRef<readonly CollectionMeta[]>([])
+const loadedMeta = shallowReactive<CollectionMeta[]>([])
 const loadedMetaMap = new Map<string, CollectionMeta>()
 const variantsComputed = new WeakSet<CollectionMeta>()
 const installed = shallowRef<string[]>([])
@@ -60,10 +65,86 @@ const downloadingSet = new Set<string>()
 const localInstallInFlight = new Map<string, Promise<boolean>>()
 const downloadInFlight = new Map<string, Promise<boolean>>()
 
-export const collections = infoJSON.map(c => markRaw(Object.freeze(c as any as CollectionInfo)))
+const bundled = infoJSON.map(c => markRaw(Object.freeze(c as any as CollectionInfo)))
+export const reservedPrefixes = new Set([
+  ...specialTabs,
+  ...bundled.map(c => c.id),
+])
+const custom: CollectionMeta[] = []
+export const collections = shallowReactive<CollectionInfo[]>([...bundled])
 const collectionMap = new Map(collections.map(c => [c.id, c]))
+export const categories = shallowReactive(Array.from(new Set(bundled.map(i => i.category).filter(notNullish))))
+
+function registerCustomSet({ name, data, fileSize }: CustomSet) {
+  const id = data.prefix
+  if (reservedPrefixes.has(id) || !hasBoundedAliases(data.aliases))
+    return
+  const resolved = customIconSet(data)
+  const icons = Object.keys(resolved.icons)
+  customIcons.set(id, resolved.icons)
+  const meta = {
+    id,
+    name,
+    category: 'Custom',
+    custom: true,
+    icons,
+    categories: data.categories,
+    total: icons.length,
+    size: humanFileSize(fileSize ?? new TextEncoder().encode(JSON.stringify(data)).byteLength),
+    sampleIcons: icons.slice(0, 6),
+    prepacked: data,
+  }
+  loadedMetaMap.set(id, Object.freeze(meta))
+  collectionMap.set(id, meta)
+  return meta
+}
+
+// Only lookups for unknown prefixes need to wait for IndexedDB.
+export const customSetsReady = restoreCustomSets().then(() => {
+  for (const set of localSets.values()) {
+    const meta = registerCustomSet(set)
+    if (meta)
+      custom.push(meta)
+  }
+  if (custom.length) {
+    loadedMeta.unshift(...custom)
+    categories.unshift('Custom')
+    collections.unshift(...custom)
+    flushLoadedSubscribers()
+  }
+}).catch((error) => {
+  console.warn('Could not restore local collections', error)
+})
+
+export function syncCustomSet(id: string) {
+  if (reservedPrefixes.has(id))
+    return
+  const index = custom.findIndex(c => c.id === id)
+  if (index >= 0) {
+    clearIconCache(id, custom[index].icons)
+    customIcons.delete(id)
+    collectionMap.delete(id)
+    loadedMetaMap.delete(id)
+  }
+  const set = localSets.get(id)
+  const meta = set && registerCustomSet(set)
+  const start = Math.max(0, index)
+  const count = Number(index >= 0)
+  const items = meta
+    ? [meta]
+    : []
+  custom.splice(start, count, ...items)
+  loadedMeta.splice(start, count, ...items)
+  collections.splice(start, count, ...items)
+  if (custom.length && categories[0] !== 'Custom')
+    categories.unshift('Custom')
+  else if (!custom.length && categories[0] === 'Custom')
+    categories.shift()
+  flushLoadedSubscribers()
+}
+
 const prepackedMap = new Map<string, IconifyJSON>()
-for (const collection of collections) {
+for (const collection of bundled) {
   if (collection.prepacked)
     prepackedMap.set(collection.id, collection.prepacked)
 }
@@ -81,8 +162,6 @@ export function ensurePrepacked(prefix: string) {
 
 setPrepackedResolver(ensurePrepacked)
 export const enabledCollections = computed(() => collections.filter(c => !isExcludedCollection(c)))
-
-export const categories = Array.from(new Set(collections.map(i => i.category).filter(notNullish)))
 
 export const categorySearch = ref('')
 
@@ -140,7 +219,7 @@ export const recentCollections = computed(() => {
 export function isInstalled(id: string) {
   // Touch reactive ref so computeds re-run when a collection gets installed
   void installed.value
-  return installedSet.has(id)
+  return collectionMap.get(id)?.custom || installedSet.has(id)
 }
 export function isCached(id: string) {
   void installed.value
@@ -152,7 +231,7 @@ export function isDownloading(id: string) {
   return downloadingSet.has(id)
 }
 export function isMetaLoaded(id: string) {
-  void loadedMeta.value
+  void loadedMeta.length
   return loadedMetaMap.has(id)
 }
 
@@ -232,10 +311,7 @@ function registerMeta(meta: CollectionMeta) {
     return
   const frozen = markRaw(Object.freeze(meta))
   loadedMetaMap.set(frozen.id, frozen)
-  loadedMeta.value = [
-    ...loadedMeta.value,
-    frozen,
-  ]
+  loadedMeta.push(frozen)
 }
 
 function buildMetaFromCollectionData(id: string, data: IconifyJSON): CollectionMeta | null {
@@ -283,7 +359,7 @@ export async function tryInstallFromLocal(id: string) {
   if (isLocalMode)
     return true
 
-  if (installedSet.has(id))
+  if (isInstalled(id))
     return true
 
   const existing = localInstallInFlight.get(id)
@@ -314,7 +390,7 @@ export async function downloadAndInstall(id: string) {
   if (specialTabs.includes(id) || !collectionMap.has(id))
     return false
 
-  if (installedSet.has(id))
+  if (isInstalled(id))
     return true
 
   const existing = downloadInFlight.get(id)
@@ -386,7 +462,7 @@ export function cacheFavoritedCollections(): Promise<void> {
     while (favoriteCacheDirty) {
       favoriteCacheDirty = false
       const targets = Array.from(new Set([...favoritedCollectionIds.value].reverse()))
-        .filter(id => isCacheableFavorite(id) && !installed.value.includes(id))
+        .filter(id => isCacheableFavorite(id) && !isInstalled(id))
 
       if (!targets.length)
         continue
@@ -466,6 +542,10 @@ export function setupFavoriteCollectionAutoCache() {
 }
 
 export async function getCollectionMeta(id: string): Promise<CollectionMeta | null> {
+  if (!collectionMap.has(id))
+    await customSetsReady
+  if (!collectionMap.has(id))
+    return null
   let meta: CollectionMeta | undefined | null = loadedMetaMap.get(id)
   if (meta) {
     if (!variantsComputed.has(meta)) {
@@ -521,16 +601,16 @@ export async function getIconCategories(icon: string): Promise<string[]> {
     .map(([category]) => category)
 }
 
-export async function getFullMeta() {
-  if (loadedMeta.value.length === collections.length)
-    return loadedMeta.value
+export async function getFullMeta(): Promise<readonly CollectionMeta[]> {
+  if (loadedMeta.length === collections.length)
+    return loadedMeta
 
   const full: CollectionMeta[] = await fetch(`${staticPath}/collections-meta.json`).then(r => r.json())
   for (const meta of full) {
     const frozen = markRaw(Object.freeze(meta))
     loadedMetaMap.set(frozen.id, frozen)
   }
-  loadedMeta.value = markRaw(Object.freeze(full)) as CollectionMeta[]
+  loadedMeta.splice(0, loadedMeta.length, ...custom, ...full)
 
-  return loadedMeta.value
+  return loadedMeta
 }

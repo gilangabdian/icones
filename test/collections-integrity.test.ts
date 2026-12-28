@@ -137,6 +137,78 @@ describe('collections integrity', () => {
     }
   })
 
+  it('shows bundled sets while local storage is pending and updates existing searches after restore', async () => {
+    vi.resetModules()
+    stubBrowserGlobals()
+    const store = await import('../src/store/custom')
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    vi.spyOn(store, 'restoreCustomSets').mockReturnValue(pending)
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      json: async () => [
+        {
+          id: 'mdi',
+          name: 'Material',
+          icons: ['home'],
+        },
+      ],
+    })))
+
+    const { enabledCollections, getFullMeta, getCollectionMeta, categories } = await import('../src/data')
+    const local = getCollectionMeta('studio')
+    const all = await getFullMeta()
+    expect(enabledCollections.value.some(c => c.id === 'mdi')).toBe(true)
+    expect((await getCollectionMeta('mdi'))?.icons).toEqual(['home'])
+    expect(all.map(c => c.id)).toEqual(['mdi'])
+
+    const icons = {
+      box: { body: '<path/>' },
+    }
+    for (const prefix of ['studio', 'studio-extra']) {
+      const data = { prefix, icons }
+      store.localSets.set(prefix, { name: prefix, data })
+    }
+    finish()
+    expect((await local)?.icons).toEqual(['box'])
+    expect(enabledCollections.value[0].id).toBe('studio')
+    expect(categories[0]).toBe('Custom')
+    expect(all.map(c => c.id)).toEqual(['studio', 'studio-extra', 'mdi'])
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces cached artwork and removes stale local icons without restarting the app', async () => {
+    vi.resetModules()
+    stubBrowserGlobals()
+    const { customSetsReady, syncCustomSet, getCollectionMeta, categories } = await import('../src/data')
+    const { localSets } = await import('../src/store/custom')
+    const { getCompiledIcon } = await import('../src/utils/icon-render')
+    await customSetsReady
+    const prefix = 'live-set'
+    function save(icons: Record<string, { body: string }>) {
+      const data = { prefix, icons }
+      localSets.set(prefix, { name: prefix, data })
+      syncCustomSet(prefix)
+    }
+    const box = { body: '<rect width="8" height="8"/>' }
+    save({ shape: box, old: box })
+    expect(getCompiledIcon('live-set:shape')?.svgHtml).toContain('<rect')
+    expect(getCompiledIcon('live-set:old')).toBeTruthy()
+
+    const circle = { body: '<circle r="4"/>' }
+    save({ shape: circle })
+    expect((await getCollectionMeta(prefix))?.icons).toEqual(['shape'])
+    expect(getCompiledIcon('live-set:shape')?.svgHtml).toContain('<circle')
+    expect(getCompiledIcon('live-set:old')).toBeNull()
+
+    localSets.delete(prefix)
+    syncCustomSet(prefix)
+    expect(await getCollectionMeta(prefix)).toBeNull()
+    expect(getCompiledIcon('live-set:shape')).toBeNull()
+    expect(categories).not.toContain('Custom')
+  })
+
   it('computes collection variants lazily in getCollectionMeta even after getFullMeta', async () => {
     vi.resetModules()
     stubBrowserGlobals()

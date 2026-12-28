@@ -221,7 +221,7 @@ export function useSearch(collection: Ref<CollectionMeta | null>) {
     const result: string[] = []
     for (let i = 0; i < source.length; i++) {
       const item = source[i]
-      if (item.includes(pattern))
+      if (item.toLowerCase().includes(pattern))
         result.push(item)
     }
     return result

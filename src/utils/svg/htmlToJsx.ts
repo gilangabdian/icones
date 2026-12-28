@@ -9,9 +9,8 @@ function transformToReactJSX(jsx: string) {
           : i[0].toUpperCase() + i.slice(1).toLowerCase())
         .join('')
     })
-    // transform HTML-style comment to JSX-style comment
-    .replaceAll('<!--', '{/*')
-    .replaceAll('-->', '*/}')
+    // Previously imported metadata can contain a JS comment terminator.
+    .replace(/<!--([\s\S]*?)-->/g, (_, text: string) => `{/*${text.replaceAll('*/', '* /')}*/}`)
   return reactJSX
 }
 

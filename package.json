@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@antfu/utils": "^9.3.0",
+    "@iconify/utils": "^3.1.8",
     "@sekiso/core": "0.0.4",
     "@sekiso/vue": "0.0.4",
     "@ui-sdk/core": "0.1.0-beta.17",
@@ -51,6 +52,7 @@
     "eslint-plugin-format": "^2.0.1",
     "eslint-plugin-sekiso": "0.0.4",
     "fast-glob": "^3.3.3",
+    "jsdom": "26.1.0",
     "lru-cache": "^11.6.4",
     "sax": "^1.8.1",
     "shiki": "^4.6.1",

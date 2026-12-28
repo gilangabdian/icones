@@ -1,4 +1,5 @@
 import type { CollectionInfo } from '../data'
+import { isBundledIcon } from '../data/bundled'
 import { isVSCode } from '../env'
 import { getTransformedId } from '../store'
 import { getSvgSymbol } from './pack'
@@ -91,6 +92,10 @@ export const SnippetMap: Record<string, Record<string, Snippet>> = {
   },
 }
 
+export function requiresCollectionLoader(type: string) {
+  return type === 'unplugin' || type === 'unocss' || type === 'unocss-attributify'
+}
+
 export async function getIconSnippet(
   collections: CollectionInfo[],
   icon: string,
@@ -100,10 +105,20 @@ export async function getIconSnippet(
 ): Promise<string | undefined> {
   if (!icon)
     return
+  const custom = !isBundledIcon(icon)
+  if (custom && requiresCollectionLoader(type))
+    return
 
   let url = `${API_ENTRY}/${icon}.svg`
   if (color !== 'currentColor')
     url = `${url}?color=${encodeURIComponent(color)}`
+
+  if (custom && ['url', 'css', 'html'].includes(type)) {
+    const svg = await getSvg(collections, icon, undefined, color)
+    if (type === 'html')
+      return svg
+    url = SvgToDataURL(svg)
+  }
 
   switch (type) {
     case 'id':
@@ -115,7 +130,7 @@ export async function getIconSnippet(
         ? ''
         : ` style="color: ${color}"`}></span>`
     case 'css':
-      return `background: url('${url}') no-repeat center center / contain;`
+      return `background: url("${url}") no-repeat center center / contain;`
     case 'svg':
       return await getSvg(collections, icon, '32', color)
     case 'png':
@@ -154,5 +169,7 @@ export async function getIconSnippet(
 }
 
 export function getIconDownloadLink(icon: string) {
+  if (!isBundledIcon(icon))
+    return
   return `${API_ENTRY}/${icon}.svg?download=true&inline=false&height=auto`
 }
