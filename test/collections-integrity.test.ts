@@ -89,47 +89,36 @@ describe('collections integrity', () => {
     const websiteSection = llms.split('## Use the website')[1]?.split('\n## ')[0] ?? ''
     expect(websiteSection.length).toBeGreaterThan(0)
 
-    const active = (collectionsInfo as any[]).filter(c => !c.hidden)
-    const activeCategories = new Set(active.map(c => c.category).filter(Boolean))
-    const metaCache = new Map<string, { icons: string[], categories?: Record<string, string[]> }>()
-    const loadMeta = async (prefix: string) => {
-      let meta = metaCache.get(prefix)
-      if (!meta) {
-        const mod = await import(`../public/collections/${prefix}-meta.json`)
-        meta = mod.default
-        metaCache.set(prefix, meta!)
-      }
-      return meta!
-    }
+    const activeCategories = new Set(
+      (collectionsInfo as any[]).filter(c => !c.hidden).map(c => c.category).filter(Boolean),
+    )
 
-    const referencedIcons = new Set<string>()
-    for (const match of websiteSection.matchAll(/[?&]icon=([a-z0-9-]+:[a-z0-9-]+)/g))
-      referencedIcons.add(match[1])
-    for (const match of websiteSection.matchAll(/\/bag#([a-z0-9-:,]+)/g)) {
-      for (const id of match[1].split(',').filter(Boolean))
-        referencedIcons.add(id)
-    }
+    const referencedIcons = new Set(
+      Array.from(
+        websiteSection.matchAll(/(?:[?&]icon=|\/bag#)([a-z0-9-]+:[a-z0-9-]+(?:,[a-z0-9-]+:[a-z0-9-]+)*)/g),
+        m => m[1].split(','),
+      ).flat(),
+    )
 
     expect(referencedIcons.size).toBeGreaterThan(0)
     for (const icon of referencedIcons) {
       const [prefix, name] = icon.split(':')
-      const meta = await loadMeta(prefix)
+      const { default: meta } = await import(`../public/collections/${prefix}-meta.json`)
       expect(meta.icons.includes(name), `llms.txt example icon "${icon}" missing or hidden in ${prefix}-meta.json`).toBe(true)
     }
 
     for (const line of websiteSection.split('\n')) {
-      const colMatch = /\/collection\/([a-z0-9-]+)/.exec(line)
-      if (!colMatch)
+      const colId = /\/collection\/([a-z0-9-]+)/.exec(line)?.[1]
+      if (!colId || colId === 'favorited' || colId === 'recent')
         continue
-      const colId = colMatch[1]
-      for (const catMatch of line.matchAll(/[?&]category=([^`&\s)]+)/g)) {
-        const values = catMatch[1].split(',').map(v => decodeURIComponent(v))
+      for (const [, raw] of line.matchAll(/[?&]category=([^`&\s)]+)/g)) {
+        const values = raw.split(',').map(v => decodeURIComponent(v))
         if (colId === 'all') {
           for (const category of values)
             expect(activeCategories.has(category), `llms.txt example category "${category}" missing from active collections`).toBe(true)
         }
-        else if (colId !== 'favorited' && colId !== 'recent') {
-          const meta = await loadMeta(colId)
+        else {
+          const { default: meta } = await import(`../public/collections/${colId}-meta.json`)
           for (const category of values)
             expect(meta.categories?.[category]?.length, `llms.txt example category "${category}" missing in ${colId}-meta.json`).toBeGreaterThan(0)
         }
