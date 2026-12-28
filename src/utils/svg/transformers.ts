@@ -12,7 +12,10 @@ export function normalizeZipFleName(svgName: string): string {
 }
 
 export function toComponentName(icon: string) {
-  return icon.split(/[:\-_]/).filter(Boolean).map(s => s[0].toUpperCase() + s.slice(1).toLowerCase()).join('')
+  const name = icon.split(/[:\-_]/).filter(Boolean).map(s => s[0].toUpperCase() + s.slice(1).toLowerCase()).join('')
+  return /^\d/.test(name)
+    ? `Icon${name}`
+    : name
 }
 
 export function ClearSvg(svgCode: string, reactJSX?: boolean, skipJSXTransform = false) {

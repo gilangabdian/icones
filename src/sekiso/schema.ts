@@ -53,6 +53,7 @@ export const icons = [
   'unchecked',
   'link',
   'download',
+  'upload',
   'license',
   'font',
   'sprite',

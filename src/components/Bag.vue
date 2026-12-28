@@ -3,6 +3,7 @@ import type { BagPack } from '../sekiso/behavior/bag'
 import type { PackType } from '../utils/svg'
 import { View } from '@sekiso/vue'
 import { collections } from '../data'
+import { isBundledIcon } from '../data/bundled'
 import { isVSCode } from '../env'
 import { BagSelectKey } from '../hooks'
 import { bagView } from '../sekiso/views/bag'
@@ -45,10 +46,15 @@ async function pack(kind: BagPack) {
 
 const options = computed(() => ({
   count: bags.value.length,
+  shareable: bags.value.filter(isBundledIcon).length,
   shared: copied.value,
   formats,
   close: () => emit('close'),
-  share: () => copy(getBagShareUrl(bags.value, isVSCode ? 'https://icones.js.org' : location.origin)),
+  share: () => {
+    const url = getBagShareUrl(bags.value, isVSCode ? 'https://icones.js.org' : location.origin)
+    if (url)
+      void copy(url)
+  },
   clear: () => {
     // eslint-disable-next-line no-alert
     if (confirm('Are you sure to remove all icons from the bag?')) {

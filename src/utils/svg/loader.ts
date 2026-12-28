@@ -1,5 +1,6 @@
 import type { CollectionInfo } from '../../data'
 import { buildIcon, loadIcon } from 'iconify-icon'
+import { lookupIcon } from '../../data/custom'
 
 export const API_ENTRY = 'https://api.iconify.design'
 
@@ -17,13 +18,22 @@ export async function getLicenseComment(collections: CollectionInfo[], icon: str
   return `<!-- ${text} -->`
 }
 
+function canLoadRemote(collections: CollectionInfo[], icon: string) {
+  const [prefix, name, extra] = icon.split(':')
+  return !!name && extra === undefined && /^[a-z0-9-]+$/.test(name)
+    && collections.some(c => c.id === prefix && !c.custom)
+}
+
 export async function getSvgLocal(
   collections: CollectionInfo[],
   icon: string,
   size = '1em',
   color = 'currentColor',
 ) {
-  const data = await loadIcon(icon)
+  // Only an explicit bundled collection may trigger Iconify's network loader.
+  const data = lookupIcon(icon) ?? (canLoadRemote(collections, icon)
+    ? await loadIcon(icon)
+    : null)
   if (!data)
     return
   const built = buildIcon(data, { height: size })
@@ -45,6 +55,8 @@ export async function getSvg(
   const local = await getSvgLocal(collections, icon, size, color)
   if (local)
     return local
+  if (!canLoadRemote(collections, icon))
+    throw new Error('Missing local icon')
 
   const mode = import.meta.env.DEV && !PWA
     ? 'no-cors'

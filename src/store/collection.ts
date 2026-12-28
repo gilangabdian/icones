@@ -103,7 +103,10 @@ const recentIconsCollection = computed((): CollectionMeta => {
 
 export const recentIconCount = computed(() => recentIconsCollection.value.icons.length)
 
-watch(savedLicenseIds, () => {
+watch([
+  savedLicenseIds,
+  () => collections.length,
+], () => {
   if (currentCollectionId.value === 'recent')
     collection.value = recentIconsCollection.value
 })

@@ -30,7 +30,10 @@ export const bagView = defineView(bag, {
       <s.Header>
         <s.Intro>
           <s.Title>{t('bag.title')}</s.Title>
-          <s.Count>{t('bag.count', { count: state.count })}</s.Count>
+          <s.Count>
+            {t('bag.count', { count: state.count })}
+            {state.shareable < state.count && t('bag.localOnly')}
+          </s.Count>
         </s.Intro>
         <s.Share label={t(state.shared ? 'bag.shared' : 'bag.share')}>
           <Icon name={state.shared ? 'check' : 'link'} />

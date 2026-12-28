@@ -2,6 +2,21 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <style>
+      html.dark:not([data-theme]) {
+        color-scheme: dark;
+        background: #181818;
+      }
+    </style>
+    <script>
+      // Match src/store/dark.ts until Sekiso applies the theme.
+      let scheme
+      try {
+        scheme = localStorage.getItem('icones-schema')
+      } catch {}
+      if (scheme === 'dark' || (scheme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('dark')
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Icônes</title>
     <meta

@@ -2,7 +2,7 @@ import type { AliasTable } from 'gpu-icons-search/fallback'
 import type { IconifyJSONLike } from 'sketch-svg-match'
 import { createRequire } from 'node:module'
 import { createIndex } from 'sketch-svg-match'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildFisheyeDomeGrid,
   buildIconRelationGraph,
@@ -612,5 +612,107 @@ describe('fisheye projection & geodesic edge curves', () => {
     expect(computeViewportEdgeFade(955, 350, vp, 100, 90)).toBeCloseTo(0.5, 2)
     expect(computeViewportEdgeFade(0, 350, vp, 100, 90)).toBe(0)
     expect(computeViewportEdgeFade(500, 700, vp, 100, 90)).toBe(0)
+  })
+})
+
+describe('resolveCanonicalIconId for graph alias centering', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('resolves single-hop and multi-hop aliases, deduplicates concurrent fetches, and centers graph root', async () => {
+    vi.resetModules()
+    const storage = new Map<string, string>()
+    const localStorage = {
+      get length() { return storage.size },
+      clear: () => storage.clear(),
+      getItem: (key: string) => storage.get(key) ?? null,
+      key: (index: number) => Array.from(storage.keys())[index] ?? null,
+      removeItem: (key: string) => storage.delete(key),
+      setItem: (key: string, value: string) => storage.set(key, String(value)),
+    }
+    vi.stubGlobal('Storage', class {})
+    vi.stubGlobal('localStorage', localStorage)
+    vi.stubGlobal('location', {
+      protocol: 'https:',
+      origin: 'https://icones.js.org',
+      href: 'https://icones.js.org/',
+    })
+    vi.stubGlobal('window', {
+      localStorage,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      matchMedia: vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    })
+    vi.stubGlobal('document', {
+      createElement: vi.fn(() => ({})),
+      documentElement: {
+        classList: {
+          toggle: vi.fn(),
+        },
+        setAttribute: vi.fn(),
+      },
+    })
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/collections/lucide.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            prefix: 'lucide',
+            width: 24,
+            height: 24,
+            icons: {
+              'house': { body: '<path d="M3 10l9-7 9 7v11H3z"/>' },
+              'square-pen': { body: '<path d="M12 3H5v16h14v-7"/>' },
+            },
+            aliases: {
+              'home': { parent: 'house' },
+              'edit': { parent: 'square-pen' },
+              'edit-legacy': { parent: 'edit' },
+            },
+          }),
+        }
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => null,
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { resolveCanonicalIconId } = await import('../src/utils/sketch-search')
+
+    // Concurrent calls for the same collection share a single fetch
+    const [editCanonical, homeCanonical, legacyCanonical, directCanonical] = await Promise.all([
+      resolveCanonicalIconId('lucide:edit'),
+      resolveCanonicalIconId('lucide:home'),
+      resolveCanonicalIconId('lucide:edit-legacy'),
+      resolveCanonicalIconId('lucide:square-pen'),
+    ])
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(editCanonical).toBe('lucide:square-pen')
+    expect(homeCanonical).toBe('lucide:house')
+    expect(legacyCanonical).toBe('lucide:square-pen')
+    expect(directCanonical).toBe('lucide:square-pen')
+
+    expect(await resolveCanonicalIconId('lucide:does-not-exist')).toBeNull()
+    expect(await resolveCanonicalIconId('unknown-set:foo')).toBeNull()
+    expect(await resolveCanonicalIconId('invalid-no-colon')).toBeNull()
+
+    // Resolved canonical name centers the graph instead of falling back to hub 'house'
+    const lucidePool = ['house', 'square-pen', 'star']
+    const canonicalNode = editCanonical!.slice('lucide:'.length)
+    expect(pickCenterMatches(lucidePool, {
+      focus: canonicalNode,
+      current: canonicalNode,
+    })).toEqual(['square-pen'])
   })
 })

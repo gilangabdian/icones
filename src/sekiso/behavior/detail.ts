@@ -125,6 +125,8 @@ export const detail = defineBehavior({
 
     let { open, icon } = options()
     context.onOptions((next) => {
+      if (!next.packageName && store.get().activeTab === 'install')
+        store.set({ activeTab: 'copy' })
       if (open !== next.open || icon !== next.icon) {
         open = next.open
         icon = next.icon

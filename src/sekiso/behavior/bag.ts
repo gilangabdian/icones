@@ -12,6 +12,7 @@ export const bag = defineBehavior({
     count: 0,
     /** The share link was just copied. */
     shared: false,
+    shareable: 0,
     /** The formats of a zip of the icons. */
     formats: [] as readonly { type: string, name: string, tag?: string }[],
   },
@@ -36,7 +37,7 @@ export const bag = defineBehavior({
     }),
     'share': slot<{ label: string }>({
       props: { label: 'string' },
-      present: state => state.count > 0,
+      present: state => state.shareable > 0,
       attrs: (_state, part) => ({ 'data-tooltip': part.props.label }),
       press: ({ api }) => api.share(),
     }),

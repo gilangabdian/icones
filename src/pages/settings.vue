@@ -23,6 +23,7 @@ import {
   syncCachedCollections,
 } from '../data'
 import { isLocalMode } from '../env'
+import { useCustomCollections } from '../hooks/custom-collections'
 import { themeOrder, themes } from '../sekiso/app'
 import { COLLECTION_FILTERS, SETTINGS_TABS } from '../sekiso/behavior/settings'
 import { settingsView } from '../sekiso/views/settings'
@@ -74,6 +75,18 @@ const SKETCH_ALGORITHMS: readonly SketchAlgorithm[] = [
 
 const route = useRoute()
 const router = useRouter()
+const imports = useCustomCollections(() => {
+  if (route.path === '/settings') {
+    void router.replace({
+      query: {
+        ...route.query,
+        tab: 'collections',
+        filter: 'custom',
+        q: undefined,
+      },
+    })
+  }
+})
 
 onMounted(() => {
   void syncCachedCollections()
@@ -149,6 +162,8 @@ const themeChoices: SettingsTheme[] = themeOrder.map(name => ({
 
 const licenseCounts: Record<string, number> = Object.create(null)
 for (const collection of collections) {
+  if (collection.custom)
+    continue
   const id = getCollectionLicenseId(collection.license)
   licenseCounts[id] = (licenseCounts[id] ?? 0) + 1
 }
@@ -186,6 +201,7 @@ const collectionCounts = computed<CollectionFilterCounts>(() => {
   }
   return {
     all: list.length,
+    custom: list.filter(c => c.custom).length,
     favorited,
     cached,
     hidden,
@@ -209,6 +225,8 @@ const settingsCategories = computed<SettingsCategory[]>(() => {
         const fav = isFavoritedCollection(collection.id)
         const cached = isCached(collection.id)
         const excluded = isExcludedCollection(collection)
+        if (filter === 'custom' && !collection.custom)
+          return false
         if (filter === 'favorited' && !fav)
           return false
         if (filter === 'cached' && !cached)
@@ -219,6 +237,7 @@ const settingsCategories = computed<SettingsCategory[]>(() => {
       })
       .map(collection => ({
         id: collection.id,
+        custom: collection.custom,
         name: collection.name,
         total: collection.total,
         size: collection.size,
@@ -282,6 +301,7 @@ const nameFormats = computed(() => {
 })
 
 const options = computed(() => ({
+  ...imports.value,
   tab: activeTab.value,
   collectionFilter: collectionFilter.value,
   collectionCounts: collectionCounts.value,

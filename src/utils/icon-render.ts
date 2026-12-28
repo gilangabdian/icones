@@ -1,6 +1,8 @@
 import type { IconifyIcon } from 'iconify-icon'
-import { buildIcon, getIcon, loadIcons } from 'iconify-icon'
+import { buildIcon, loadIcons } from 'iconify-icon'
 import { LRUCache } from 'lru-cache'
+import { isBundledIcon } from '../data/bundled'
+import { lookupIcon } from '../data/custom'
 
 export interface CompiledIcon {
   ratio: number
@@ -25,12 +27,12 @@ export function setPrepackedResolver(resolver: (prefix: string) => void) {
 }
 
 function resolveIconData(name: string): IconifyIcon | null {
-  let data = getIcon(name)
+  let data = lookupIcon(name)
   if (!data && prepackedResolver) {
     const colon = name.indexOf(':')
     if (colon > 0) {
       prepackedResolver(name.slice(0, colon))
-      data = getIcon(name)
+      data = lookupIcon(name)
     }
   }
   return data ?? null
@@ -69,7 +71,7 @@ export function onIconRatioChange(listener: () => void): () => void {
   }
 }
 
-export function compileIcon(name: string, data: IconifyIcon): CompiledIcon {
+export function buildCompiledIcon(data: IconifyIcon): CompiledIcon {
   const width = data.width ?? 16
   const height = data.height ?? 16
   const ratio = width === height
@@ -88,10 +90,12 @@ export function compileIcon(name: string, data: IconifyIcon): CompiledIcon {
     : ` style="--icon-ratio:${ratio}"`
   const svgHtml = `<svg xmlns="http://www.w3.org/2000/svg"${xlink} aria-hidden="true" class="ic-svg" width="${wAttr}" height="1em"${ratioStyle} viewBox="${viewBox}">${built.body}</svg>`
 
-  const compiled: CompiledIcon = {
-    ratio,
-    svgHtml,
-  }
+  return { ratio, svgHtml }
+}
+
+export function compileIcon(name: string, data: IconifyIcon): CompiledIcon {
+  const compiled = buildCompiledIcon(data)
+  const { ratio } = compiled
   compiledCache.set(name, compiled)
   const prevRatio = ratioCache.get(name)
   ratioCache.set(name, ratio)
@@ -113,6 +117,12 @@ export function getCompiledIcon(name: string): CompiledIcon | null {
   return compileIcon(name, data)
 }
 
+export function createIconSvg(entry: CompiledIcon): SVGSVGElement | null {
+  const container = getParseContainer()
+  container.innerHTML = entry.svgHtml
+  return container.firstElementChild as SVGSVGElement | null
+}
+
 /**
  * Acquires a ready-to-append `<svg>` node for `name`, reusing an unmounted pooled node
  * or cloning a cached one to avoid HTML re-parsing.
@@ -129,9 +139,7 @@ export function acquireIconSvg(name: string, compiled?: CompiledIcon): SVGSVGEle
   const entry = compiled ?? getCompiledIcon(name)
   if (!entry)
     return null
-  const container = getParseContainer()
-  container.innerHTML = entry.svgHtml
-  const svg = container.firstElementChild as SVGSVGElement | null
+  const svg = createIconSvg(entry)
   if (!svg)
     return null
   nodePool.set(name, svg)
@@ -186,11 +194,20 @@ export function acquireIconSvgsBatch(names: string[]): (SVGSVGElement | null)[] 
   return result
 }
 
+export function clearIconCache(prefix: string, names: string[]) {
+  for (const name of names) {
+    const id = `${prefix}:${name}`
+    nodePool.delete(id)
+    compiledCache.delete(id)
+    ratioCache.delete(id)
+  }
+}
+
 export function releaseIconSvg(name: string, svg: SVGSVGElement | null | undefined) {
   if (!svg)
     return
   mountedNodes.delete(svg)
-  if (!nodePool.has(name))
+  if (!nodePool.has(name) && compiledCache.has(name))
     nodePool.set(name, svg)
 }
 
@@ -220,8 +237,10 @@ function flushBatch() {
   batchScheduled = false
   if (pendingBatch.size === 0)
     return
-  const names = Array.from(pendingBatch)
+  const names = Array.from(pendingBatch).filter(isBundledIcon)
   pendingBatch.clear()
+  if (!names.length)
+    return
 
   loadIcons(names, (loaded) => {
     for (const item of loaded) {
@@ -293,7 +312,7 @@ export function flushLoadedSubscribers() {
   }
 }
 
-export function mountIconIntoSlot(slot: HTMLElement, name: string, svg: SVGSVGElement, ratio: number) {
+export function mountIconIntoSlot(slot: HTMLElement, svg: SVGSVGElement, ratio: number) {
   slot.classList.remove('ic-pending')
   if (ratio !== 1)
     slot.style.setProperty('--icon-ratio', String(ratio))
