@@ -59,6 +59,7 @@ describe('agent-tools (WebMCP)', () => {
     vi.doUnmock('../src/utils/sketch-search')
     vi.doUnmock('../src/store/indexedDB')
     vi.doUnmock('iconify-icon')
+    vi.doUnmock('sketch-svg-match')
     stubBrowserGlobals()
   })
 
@@ -445,12 +446,24 @@ describe('agent-tools (WebMCP)', () => {
     })
 
     it('sanitizes mixed valid and invalid strokes cleanly', async () => {
-      const loadAllSketchIndex = vi.fn(async () => null)
+      const fakeIndex = [{} as any]
+      const expectedMatches = [
+        { id: 'lucide:slash', score: 0.92 },
+      ]
+      const loadAllSketchIndex = vi.fn(async () => fakeIndex)
+      const matchMock = vi.fn(() => expectedMatches)
       vi.doMock('../src/utils/sketch-search', async (importOriginal) => {
         const actual = await importOriginal<typeof import('../src/utils/sketch-search')>()
         return {
           ...actual,
           loadAllSketchIndex,
+        }
+      })
+      vi.doMock('sketch-svg-match', async (importOriginal) => {
+        const actual = await importOriginal<typeof import('sketch-svg-match')>()
+        return {
+          ...actual,
+          match: matchMock,
         }
       })
 
@@ -465,7 +478,7 @@ describe('agent-tools (WebMCP)', () => {
           { points: [] },
           {
             points: [
-              { x: 0.1, y: 0.1 },
+              { x: 0.1, y: 0.1, extra: 'drop' },
               { x: Number.NaN, y: 0.5 },
               { x: 0.9, y: 0.9 },
             ],
@@ -474,9 +487,26 @@ describe('agent-tools (WebMCP)', () => {
       }) as { collection: string, matches: unknown[], shareUrl?: string }
 
       expect(result.collection).toBe('all')
-      expect(result.matches).toEqual([])
+      expect(result.matches).toEqual(expectedMatches)
       expect(result.shareUrl).toMatch(/^https:\/\/icones\.js\.org\/collection\/all\?draw=v1\./)
       expect(loadAllSketchIndex).toHaveBeenCalledTimes(1)
+      expect(matchMock).toHaveBeenCalledTimes(1)
+      expect(matchMock).toHaveBeenCalledWith(
+        fakeIndex,
+        [
+          {
+            points: [
+              { x: 0.1, y: 0.1 },
+              { x: 0.9, y: 0.9 },
+            ],
+          },
+        ],
+        {
+          limit: 20,
+          mirror: false,
+          rotate: false,
+        },
+      )
     })
   })
 
