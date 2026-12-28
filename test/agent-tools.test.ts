@@ -326,6 +326,60 @@ describe('agent-tools (WebMCP)', () => {
       expect(addCollectionMock).toHaveBeenCalledTimes(1)
       expect(loadIconMock).toHaveBeenCalledWith('lucide:home')
     })
+
+    it('rejects missing icons in custom local collections without calling loadIcon or fetch', async () => {
+      const loadIconMock = vi.fn(async () => {
+        throw new Error('should not call remote loadIcon for local collection')
+      })
+      const fetchMock = vi.fn(async () => {
+        throw new Error('should not fetch for local collection')
+      })
+
+      vi.doMock('iconify-icon', async (importOriginal) => {
+        const actual = await importOriginal<typeof import('iconify-icon')>()
+        return {
+          ...actual,
+          loadIcon: loadIconMock,
+        }
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { localSets } = await import('../src/store/custom')
+      const { syncCustomSet } = await import('../src/data')
+      const { getIcon } = await import('../src/utils/agent-tools')
+
+      localSets.set('studio', {
+        name: 'Studio',
+        data: {
+          prefix: 'studio',
+          icons: {
+            box: { body: '<path d="M0 0"/>' },
+          },
+          aliases: {
+            mirror: { parent: 'box' },
+          },
+        },
+      })
+      syncCustomSet('studio')
+
+      const valid = await getIcon({ id: 'studio:box', format: 'id' })
+      expect(valid.code).toBe('studio:box')
+      const validAlias = await getIcon({ id: 'studio:mirror', format: 'id' })
+      expect(validAlias.code).toBe('studio:mirror')
+
+      for (const format of ['id', 'url', 'html', 'css']) {
+        await expect(getIcon({ id: 'studio:missing', format }))
+          .rejects
+          .toThrow('Can not load icon "studio:missing". Check the name with search_icons.')
+      }
+
+      await expect(getIcon({ id: 'studio:box', format: 'unocss' }))
+        .rejects
+        .toThrow('This format requires a project loader for local collections. Use svg or a component format.')
+
+      expect(loadIconMock).not.toHaveBeenCalled()
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 
   describe('match_icons_by_sketch', () => {

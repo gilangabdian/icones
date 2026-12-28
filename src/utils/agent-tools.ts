@@ -1,10 +1,10 @@
-import type { SketchAlgorithm, Stroke } from 'sketch-svg-match'
+import type { SketchAlgorithm, Stroke, StrokePoint } from 'sketch-svg-match'
 import type { Router } from 'vue-router'
 import type { CollectionInfo, CollectionMeta } from '../data'
 import type { SimilarScope } from './sketch-search'
 import { loadIcon } from 'iconify-icon'
 import { match } from 'sketch-svg-match'
-import { collections, getCollectionMeta, getFullMeta, tryInstallFromLocal } from '../data'
+import { collections, getCollectionMeta, getFullMeta, getIconCategories, tryInstallFromLocal } from '../data'
 import { ALL_VARIANT_ORDER, getAllCollectionCategories, getAllCollectionVariants } from '../data/all-filters'
 import { isCustomIconName } from '../data/custom'
 import { themeOrder } from '../sekiso/app'
@@ -261,22 +261,30 @@ async function getIconIds({
   }
 
   if (includeDeprecated) {
-    allIconIdsWithDeprecated ??= getFullMeta()
-      .then(meta => meta.flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
-      .catch((error) => {
-        allIconIdsWithDeprecated = undefined
-        throw error
-      })
+    if (!allIconIdsWithDeprecated) {
+      const pending = getFullMeta()
+        .then(meta => meta.flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+        .catch((error) => {
+          if (allIconIdsWithDeprecated === pending)
+            allIconIdsWithDeprecated = undefined
+          throw error
+        })
+      allIconIdsWithDeprecated = pending
+    }
     return allIconIdsWithDeprecated
   }
-  allIconIds ??= getFullMeta()
-    .then(meta => meta
-      .filter(c => !isDeprecatedCollection(c))
-      .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
-    .catch((error) => {
-      allIconIds = undefined
-      throw error
-    })
+  if (!allIconIds) {
+    const pending = getFullMeta()
+      .then(meta => meta
+        .filter(c => !isDeprecatedCollection(c))
+        .flatMap(c => c.icons.map(i => `${c.id}:${i}`)))
+      .catch((error) => {
+        if (allIconIds === pending)
+          allIconIds = undefined
+        throw error
+      })
+    allIconIds = pending
+  }
   return allIconIds
 }
 
@@ -379,9 +387,8 @@ export async function getIcon({ id, format = 'svg', color }: { id: string, forma
   const collection = findCollection(prefix)
   if (collection.custom && requiresCollectionLoader(format))
     throw new Error('This format requires a project loader for local collections. Use svg or a component format.')
-  let meta: CollectionMeta | null | undefined
   if (NON_SVG_FORMATS.has(format)) {
-    meta = await getCollectionMeta(prefix).catch(() => null)
+    const meta = await getCollectionMeta(prefix).catch(() => null)
     if (!meta?.icons.includes(name)) {
       if (collection.custom)
         throw new Error(`Can not load icon "${icon}". Check the name with search_icons.`)
@@ -396,10 +403,7 @@ export async function getIcon({ id, format = 'svg', color }: { id: string, forma
     .catch(() => undefined)
   if (code === undefined)
     throw new Error(`Can not load icon "${icon}". Check the name with search_icons.`)
-  meta ??= await getCollectionMeta(prefix).catch(() => null)
-  const categories = Object.entries(meta?.categories || {})
-    .filter(([, icons]) => icons.includes(name))
-    .map(([category]) => category)
+  const categories = await getIconCategories(icon)
   return {
     id: icon,
     format,
@@ -419,9 +423,11 @@ function parseSketchStrokes(strokes: unknown): Stroke[] {
   for (const stroke of strokes) {
     if (!stroke || typeof stroke !== 'object' || !Array.isArray((stroke as Stroke).points))
       continue
-    const points = (stroke as Stroke).points.filter(
-      pt => pt && typeof pt === 'object' && Number.isFinite(pt.x) && Number.isFinite(pt.y),
-    )
+    const points: StrokePoint[] = []
+    for (const pt of (stroke as Stroke).points) {
+      if (pt && typeof pt === 'object' && Number.isFinite(pt.x) && Number.isFinite(pt.y))
+        points.push({ x: pt.x, y: pt.y })
+    }
     if (points.length)
       valid.push({ points })
   }
