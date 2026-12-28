@@ -1,4 +1,4 @@
-const ICON_ID_RE = /^[a-z0-9-]+:[a-z0-9-]+$/
+import { isBundledIcon } from '../data/bundled'
 
 /**
  * Read the icon ids from the hash of a shared bag link, like `#mdi:home,carbon:add`.
@@ -13,10 +13,13 @@ export function parseBagHash(hash: string): string[] {
   const ids = text
     .split(',')
     .map(id => id.trim())
-    .filter(id => ICON_ID_RE.test(id))
+    .filter(isBundledIcon)
   return Array.from(new Set(ids))
 }
 
 export function getBagShareUrl(ids: string[], origin: string) {
-  return `${origin}/bag#${ids.join(',')}`
+  const shared = ids.filter(isBundledIcon)
+  return shared.length
+    ? `${origin}/bag#${shared.join(',')}`
+    : undefined
 }

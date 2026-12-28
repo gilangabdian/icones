@@ -114,7 +114,9 @@ export function isExcludedCollection(collection: CollectionInfo) {
     || isExcludedByLicense(collection)
 }
 
-export function isExcludedByLicense(collection: Pick<CollectionInfo, 'license'>) {
+export function isExcludedByLicense(collection: Pick<CollectionInfo, 'license' | 'custom'>) {
+  if (collection.custom)
+    return false
   const allowed = savedLicenseIds.value
   return allowed !== null && !allowed.includes(getCollectionLicenseId(collection.license))
 }

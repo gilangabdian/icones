@@ -69,7 +69,7 @@ export async function PackIconFont(
       )
       resolve()
     }, { once: true })
-    const arrayBuffer = createArrayBufferFromCollections(collections)
+    const arrayBuffer = createArrayBufferFromCollections(collections, icons)
     packerWorker.postMessage({
       operation: 'pack-font-zip',
       collections: arrayBuffer,
@@ -104,7 +104,7 @@ export async function PackSvgZip(
       )
       resolve()
     }, { once: true })
-    const arrayBuffer = createArrayBufferFromCollections(collections)
+    const arrayBuffer = createArrayBufferFromCollections(collections, icons)
     packerWorker.postMessage({
       operation: 'pack-svg-zip',
       collections: arrayBuffer,
@@ -138,7 +138,7 @@ export async function PackJsonZip(
       )
       resolve()
     }, { once: true })
-    const arrayBuffer = createArrayBufferFromCollections(collections)
+    const arrayBuffer = createArrayBufferFromCollections(collections, icons)
     packerWorker.postMessage({
       operation: 'pack-json-zip',
       collections: arrayBuffer,
@@ -174,7 +174,7 @@ export async function PackZip(
       )
       resolve()
     }, { once: true })
-    const arrayBuffer = createArrayBufferFromCollections(collections)
+    const arrayBuffer = createArrayBufferFromCollections(collections, icons)
     packerWorker.postMessage({
       operation: 'pack-zip',
       collections: arrayBuffer,
@@ -189,6 +189,9 @@ export async function PackZip(
 
 function createArrayBufferFromCollections(
   collections: CollectionInfo[],
+  icons: string[],
 ) {
-  return new TextEncoder().encode(JSON.stringify(collections)).buffer
+  const prefixes = new Set(icons.map(icon => icon.split(':')[0]))
+  const used = collections.filter(set => prefixes.has(set.id))
+  return new TextEncoder().encode(JSON.stringify(used)).buffer
 }

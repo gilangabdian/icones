@@ -93,6 +93,7 @@ export default defineTheme({
     'unchecked': 'i-carbon-checkbox',
     'link': 'i-carbon-link',
     'download': 'i-carbon-download',
+    'upload': 'i-carbon-upload',
     'license': 'i-carbon-certificate',
     'font': 'i-carbon-function',
     'sprite': 'i-carbon-apps',

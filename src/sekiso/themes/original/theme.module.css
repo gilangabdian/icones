@@ -1240,6 +1240,9 @@
 .button.settings-save-name-format,
 .button.settings-copy-name-format-draft,
 .button.settings-cancel-name-format,
+.button.settings-import-label,
+.button.settings-import-save,
+.button.settings-import-cancel,
 .button.settings-reset,
 .button.settings-reset-cancel,
 .button.settings-reset-confirm,
@@ -1367,6 +1370,141 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.settings-import-zone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+
+  & > .settings-hint {
+    grid-column: 1 / -1;
+  }
+}
+
+.button.settings-import-label,
+.button.settings-import-cancel,
+.button.settings-import-save {
+  gap: 6px;
+  white-space: nowrap;
+
+  & > [data-icon] {
+    font-size: 1rem;
+  }
+
+  &:focus-visible,
+  &:has(:focus-visible) {
+    outline: 2px solid var(--k-accent);
+    outline-offset: 2px;
+  }
+
+  &:disabled,
+  &:has(:disabled) {
+    opacity: 0.55;
+    cursor: wait;
+  }
+}
+
+.button.settings-import-label {
+  position: relative;
+  overflow: hidden;
+}
+
+.settings-import-file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.settings-import-status {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+
+  &:empty {
+    display: none;
+  }
+
+  &:not(:empty) {
+    margin-block-start: 8px;
+    padding: var(--settings-inset);
+    border: 1px solid var(--k-line);
+    border-radius: var(--settings-radius);
+    background: var(--k-raised);
+  }
+
+  & > .settings-option-body,
+  & > .settings-hint {
+    flex: 1 1 50%;
+  }
+}
+
+.settings-import-samples,
+.settings-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.settings-import-actions {
+  gap: 8px;
+}
+
+.settings-import-sample {
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  fill: currentColor;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border: 1px solid var(--k-line);
+  border-radius: var(--settings-radius-sm);
+}
+
+.settings-import-sample > :global(.ic-slot) {
+  width: 1em;
+}
+
+@media (max-width: 600px) {
+  .settings-import-samples {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+
+  .settings-import-status > .settings-hint {
+    flex-basis: 100%;
+  }
+
+  .button.settings-import-label,
+  .button.settings-import-save,
+  .button.settings-import-cancel {
+    min-block-size: 44px;
+  }
+}
+
+.button.settings-import-save {
+  border-color: color-mix(in srgb, var(--k-accent) 28%, var(--k-line));
+  background: color-mix(in srgb, var(--k-accent) 10%, var(--k-surface));
+  color: var(--k-accent);
+
+  &:hover {
+    border-color: var(--k-accent);
+    background: color-mix(in srgb, var(--k-accent) 16%, var(--k-surface));
+  }
+}
+
+.settings-import-error {
+  flex: 1 1 70%;
+  color: var(--k-danger);
 }
 
 .settings-collection-controls {
@@ -1648,7 +1786,6 @@
   gap: 8px;
   padding: 11px calc(var(--settings-inset) + 1px);
   background: var(--k-surface);
-  box-shadow: 0 3px 6px -4px color-mix(in srgb, var(--k-fg) 20%, transparent);
 
   /* Mask the scrolling list behind the rounded corners. */
   &::before {
@@ -1764,6 +1901,19 @@
   gap: 2px;
 }
 
+.settings-remove-name {
+  color: var(--k-accent);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-remove-confirm {
+  color: var(--k-danger);
+}
+
+.settings-remove-cancel,
+.settings-remove-confirm,
+.settings-import-remove,
 .settings-download,
 .settings-favorite,
 .settings-visible,

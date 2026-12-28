@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getCollectionLicenseId, resolveLicenseUrl } from '../src/utils/collection-license'
+import { humanFileSize } from '../src/utils/file-size'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const out = path.resolve(__dirname, '../public')
@@ -20,12 +21,6 @@ function ObjectPick(source: Record<string, any>, keys: string[]) {
   for (const key of keys)
     obj[key] = source[key]
   return obj
-}
-
-function humanFileSize(size: number) {
-  const i = Math.floor(Math.log(size) / Math.log(1024))
-  const v = (size / 1024 ** i)
-  return `${v.toFixed(2)} ${['B', 'kB', 'MB', 'GB', 'TB'][i]}`
 }
 
 const NON_SQUARE_COLLECTIONS = new Set([
@@ -218,7 +213,7 @@ async function writeAgentFiles(collections: any[]) {
 - \`${SITE}/collection/mdi?icon=mdi:home\`: show one icon, with copy, download, and related/similar icons matched by shape, name, and meaning (add \`&similar=all\` or \`&similar=favorites\` to search across collections).
 - \`${SITE}/collection/lucide\`: browse and draw-to-search icons (the drawing canvas is open by default; pass \`?draw=0\` to hide it, or \`?draw=<encoded>\` to share a drawing).
 - \`${SITE}/collection/lucide?view=list\`: choose how an icon set is shown: \`?view=grid\` or \`?view=list\` (a menu choice is saved in the browser), or \`?view=graph\` to open the experimental interactive fisheye icon relation graph (add \`&icon=lucide:home\` to center on a selected icon, or \`&s=arrow\` to show search results alongside related icons unless \`&searchOnly=1\` is set).
-- \`${SITE}/bag#mdi:home,carbon:add\`: show a shared bag (a list of icons, separated by commas). The user can add the icons to their own bag.
+- \`${SITE}/bag#mdi:home,carbon:add\`: show a shared bag (a list of icons, separated by commas). Only built-in icons are shared. Local imports stay in the browser. The user can add the icons to their own bag.
 
 The search (\`s\`) uses the [fzf syntax](https://github.com/junegunn/fzf#search-syntax): \`home outline\` matches both words, \`home | house\` either word, \`'home\` the exact text, \`^home\` the start of the name, \`home$\` the end, and \`!outline\` excludes a word. In \`/collection/all\`, the names start with the set id, so \`^mdi: home\` searches only in \`mdi\`. Encode the query in the URL, for example \`?s=home%20!outline\`.
 
@@ -248,6 +243,7 @@ Templates combine placeholders with literal text. For the icon \`mdi:home-outlin
 
 These JSON files do not need JavaScript:
 
+- In Settings → Collections, select Import or drop a local Iconify JSON file on the heading. Review the preview and confirm the import. Local icon names and aliases preserve case and underscores. Use the exact IDs returned by search. Reimport the same prefix to update it. Manage imports at \`${SITE}/settings?tab=collections&filter=custom\`. For local imports use SVG or component code instead of unplugin or UnoCSS references. The browser tools include these sets (category Custom), but static indexes and shared links do not contain their data.
 - [${SITE}/collections.json](${SITE}/collections.json): index of all icon sets, with id, name, icon count, category and license.
 - \`${SITE}/collections/{prefix}-meta.json\`: names of all icons in one set, with categories.
 - \`${SITE}/collections/{prefix}.json\`: the full icon set in the [Iconify JSON format](https://iconify.design/docs/types/iconify-json.html), with the SVG bodies.

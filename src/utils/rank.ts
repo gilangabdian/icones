@@ -38,6 +38,7 @@ export interface RankedIconMatch {
  * - A match on the first word is a bit better, so `search-web` comes before `web-search`.
  */
 export function scoreName(name: string, parts: string[]): number {
+  name = name.toLowerCase()
   const start = name.indexOf(':') + 1
   let words = 1
   for (let i = start; i < name.length; i++) {

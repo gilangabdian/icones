@@ -564,7 +564,7 @@ const view = computed((): CollectionView | null => {
     hidden: set.hidden,
     url: links.website,
     github: links.github,
-    npm: isSpecial.value
+    npm: isSpecial.value || set.custom
       ? undefined
       : `https://npmx.dev/package/@iconify-json/${set.id}`,
     author: set.author?.name,
