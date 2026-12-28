@@ -29,7 +29,8 @@ import {
 } from './related-icons'
 import SketchWorker from './sketch-worker?worker'
 
-const CACHE_VERSION = 'v3'
+// v4: v3 stored bare and prefixed indexes separately, so either one could be stale.
+const CACHE_VERSION = 'v4'
 
 /**
  * Curated popular icon sets indexed progressively for `/collection/all`,
@@ -114,6 +115,21 @@ export async function getCollectionSketchIndex(
   const mem = memoryCache.get(key)
   if (mem)
     return mem
+
+  // Only the IDs differ between single-collection and cross-collection searches.
+  // Share the bare build (including in-flight work) and its descriptor arrays.
+  if (includePrefix) {
+    const bare = await getCollectionSketchIndex(id, algorithm)
+    const cached = memoryCache.get(key)
+    if (cached)
+      return cached
+    const prefixed = {
+      ...bare,
+      ids: bare.ids.map(name => `${id}:${name}`),
+    }
+    memoryCache.set(key, prefixed)
+    return prefixed
+  }
 
   const existing = inFlight.get(key)
   if (existing)
