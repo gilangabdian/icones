@@ -50,7 +50,7 @@ import {
 } from '../utils/icon-render'
 import { ensureAliasIndex, getCachedAliasIndex } from '../utils/related-icons'
 import { formatScoreBreakdown, formatScorePercent } from '../utils/search-groups'
-import { getCollectionSketchIndex } from '../utils/sketch-search'
+import { getCollectionSketchIndex, resolveCanonicalIconId } from '../utils/sketch-search'
 
 interface AnimNode {
   x: number
@@ -223,11 +223,55 @@ function shortLabel(nodeId: string): string {
 
 const bagSet = computed(() => new Set(bags.value))
 
-const currentNodeName = computed(() => {
+const rawCurrentNodeName = computed(() => {
   if (!current.value)
     return null
   return stripNs(current.value) || null
 })
+
+const resolvedCanonicalFullId = shallowRef<string | null>(null)
+let canonicalResolveSeq = 0
+
+const rawInPool = computed(() => {
+  const raw = rawCurrentNodeName.value
+  return Boolean(raw && (icons.value.includes(raw) || iconSource.value.includes(raw)))
+})
+
+watch(
+  [
+    current,
+    rawCurrentNodeName,
+    rawInPool,
+    () => iconSource.value.length > 0 || icons.value.length > 0,
+  ],
+  ([fullId, rawNode, inPool, hasPool]) => {
+    const seq = ++canonicalResolveSeq
+    if (!fullId || !rawNode || !hasPool || inPool) {
+      resolvedCanonicalFullId.value = null
+      return
+    }
+    resolvedCanonicalFullId.value = null
+    void resolveCanonicalIconId(fullId).then((canonicalFullId) => {
+      if (seq !== canonicalResolveSeq || current.value !== fullId)
+        return
+      if (canonicalFullId && canonicalFullId !== fullId)
+        resolvedCanonicalFullId.value = canonicalFullId
+    })
+  },
+  { immediate: true },
+)
+
+const effectiveCurrentFullId = computed(() => resolvedCanonicalFullId.value ?? current.value)
+
+const currentNodeName = computed(() => {
+  if (!effectiveCurrentFullId.value)
+    return null
+  return stripNs(effectiveCurrentFullId.value) || null
+})
+
+function isCurrentNode(nodeId: string): boolean {
+  return Boolean(effectiveCurrentFullId.value && effectiveCurrentFullId.value === toFullId(nodeId))
+}
 
 const hasActiveQuery = computed(() => Boolean(search.value.trim() || sketchMatches.value !== null))
 const isOverviewMode = computed(() => !currentNodeName.value && !hasActiveQuery.value)
@@ -621,7 +665,7 @@ function onNodeClick(node: IconGraphNode, event: MouseEvent) {
     return
   }
   // Clicking the currently selected icon toggles selection off
-  if (current.value === fullId) {
+  if (isCurrentNode(node.id)) {
     hoveredId.value = null
     selectIcon('')
     return
@@ -2151,7 +2195,7 @@ watch([search, sketchMatches], () => {
   recenterCamera(false)
 })
 
-watch(current, (next, prev) => {
+watch(effectiveCurrentFullId, (next, prev) => {
   if (!next || next === prev)
     return
   const stripped = stripNs(next)
@@ -2419,15 +2463,15 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             'is-center-peer': !leavingNodeIdSet.has(node.id) && node.depth === 0 && node.id !== graph.rootId && !isGraphOverview,
             'is-overview-hub': !leavingNodeIdSet.has(node.id) && node.depth === 0 && isGraphOverview,
             'is-bag': bagSet.has(toFullId(node.id)),
-            'is-current': !leavingNodeIdSet.has(node.id) && current === toFullId(node.id),
+            'is-current': !leavingNodeIdSet.has(node.id) && isCurrentNode(node.id),
             'is-search': hasActiveQuery && node.isSearchMatch,
             'is-search-related': hasActiveQuery && !graphSearchOnly && !node.isSearchMatch,
           },
         ]"
         :tabindex="leavingNodeIdSet.has(node.id) ? -1 : undefined"
         :aria-hidden="leavingNodeIdSet.has(node.id) ? 'true' : undefined"
-        :aria-label="current === toFullId(node.id) ? `${toFullId(node.id)} (selected, click to deselect)` : `${toFullId(node.id)} (${relationLabel(node)}, click to select)`"
-        :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : current === toFullId(node.id)"
+        :aria-label="isCurrentNode(node.id) ? `${toFullId(node.id)} (selected, click to deselect)` : `${toFullId(node.id)} (${relationLabel(node)}, click to select)`"
+        :aria-pressed="activeMode === 'select' ? bagSet.has(toFullId(node.id)) : isCurrentNode(node.id)"
         @click="!leavingNodeIdSet.has(node.id) && onNodeClick(node, $event)"
         @pointerenter="!leavingNodeIdSet.has(node.id) && (hoveredId = node.id)"
         @pointerleave="hoveredId === node.id && (hoveredId = null)"
@@ -2608,7 +2652,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <span class="inspector-hint">
-            {{ current === toFullId(hoveredNode.id) ? 'Click to deselect' : 'Click to select' }}
+            {{ isCurrentNode(hoveredNode.id) ? 'Click to deselect' : 'Click to select' }}
           </span>
         </template>
         <template v-else-if="isGraphOverview">
@@ -2639,7 +2683,7 @@ const domeMeridianIndices = [0, 1, 2, 3, 4, 5, 6, 7]
             </template>
           </span>
           <button
-            v-if="current !== toFullId(rootNode.id)"
+            v-if="!isCurrentNode(rootNode.id)"
             type="button"
             class="hud-action-btn"
             @click="selectIcon(toFullId(rootNode.id))"

@@ -70,6 +70,7 @@ export type SketchIndexSource = SketchIndex | readonly SketchIndex[]
 
 const memoryCache = new Map<string, SketchIndex>()
 const jsonCache = new Map<string, IconifyJSONLike>()
+const jsonInFlight = new Map<string, Promise<IconifyJSONLike>>()
 const inFlight = new Map<string, Promise<SketchIndex>>()
 // A replacement can keep the prefix and icon names while changing every shape.
 watch(() => collections.filter(c => c.custom), (current, previous) => {
@@ -104,23 +105,37 @@ async function fetchCollectionIconifyJSON(id: string): Promise<IconifyJSONLike> 
     return normalized
   }
 
-  const cached = await loadCollection(id).catch(() => null)
-  if (cached?.data?.icons) {
-    addCollection(cached.data)
+  const existing = jsonInFlight.get(id)
+  if (existing)
+    return existing
+
+  const task = (async () => {
+    const cached = await loadCollection(id).catch(() => null)
+    if (cached?.data?.icons) {
+      addCollection(cached.data)
+      flushLoadedSubscribers()
+      const data = cached.data as IconifyJSONLike
+      jsonCache.set(id, data)
+      return data
+    }
+
+    const res = await fetch(`${staticPath}/collections/${id}.json`)
+    if (!res.ok)
+      throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
+    const data = await res.json() as IconifyJSONLike
+    addCollection(data as any)
     flushLoadedSubscribers()
-    const data = cached.data as IconifyJSONLike
     jsonCache.set(id, data)
     return data
-  }
+  })()
 
-  const res = await fetch(`${staticPath}/collections/${id}.json`)
-  if (!res.ok)
-    throw new Error(`Failed to fetch collection ${id}: ${res.status}`)
-  const data = await res.json() as IconifyJSONLike
-  addCollection(data as any)
-  flushLoadedSubscribers()
-  jsonCache.set(id, data)
-  return data
+  jsonInFlight.set(id, task)
+  try {
+    return await task
+  }
+  finally {
+    jsonInFlight.delete(id)
+  }
 }
 
 function cacheKey(id: string, algorithm: SketchAlgorithm, includePrefix: boolean): string {
@@ -377,6 +392,24 @@ async function resolveIconForSimilarity(iconId: string): Promise<ResolvedIconify
 export async function getIconSvgInput(iconId: string): Promise<IconSvgInput | null> {
   const resolved = await resolveIconForSimilarity(iconId)
   return resolved?.icon ?? null
+}
+
+/**
+ * Resolve an Iconify `prefix:name` (including alias chains) to its canonical `prefix:canonicalName` ID.
+ */
+export async function resolveCanonicalIconId(iconId: string): Promise<string | null> {
+  const sep = iconId.indexOf(':')
+  if (sep <= 0)
+    return null
+  const prefix = iconId.slice(0, sep)
+  const name = iconId.slice(sep + 1)
+  if (!prefix || !name)
+    return null
+
+  const resolved = await resolveIconForSimilarity(iconId).catch(() => null)
+  if (!resolved)
+    return null
+  return `${prefix}:${resolved.canonicalName}`
 }
 
 /**
